@@ -18,7 +18,6 @@ namespace CINCROSS
         private string? _currentTempFile;
         private bool _disposed;
         private bool _initialized;
-        private string _logPath;
         private bool _isHls;
         private bool _stoppedGuard;
 
@@ -43,7 +42,6 @@ namespace CINCROSS
 
         public HlsPlayer()
         {
-            _logPath = Path.Combine(Path.GetTempPath(), "hlsplayer_log.txt");
             Log("HlsPlayer constructor start");
 
             try
@@ -72,14 +70,15 @@ namespace CINCROSS
                 Environment.SetEnvironmentVariable("VLC_PLUGIN_PATH", pluginPath);
 
 _libVlc = new LibVLC("--no-video",
-					"--verbose=2",
+					"--verbose=0",
 					$"--plugin-path={pluginPath}",
 					"--no-plugins-cache");
                 Log("LibVLC created OK");
 
                 _libVlc.Log += (s, e) =>
                 {
-                    Log($"VLC [{e.Level}] {e.Module}: {e.Message}");
+                    if (e.Level >= LogLevel.Warning)
+                        Log($"VLC [{e.Level}] {e.Module}: {e.Message}");
                 };
 
                 _mediaPlayer = new MediaPlayer(_libVlc);
@@ -343,13 +342,9 @@ _libVlc = new LibVLC("--no-video",
 			}
 		}
 
-		private void Log(string msg)
+		private static void Log(string msg)
         {
-            try
-            {
-                File.AppendAllText(_logPath, $"{DateTime.Now:HH:mm:ss.fff} [HlsPlayer] {msg}{Environment.NewLine}");
-            }
-            catch (Exception ex) { Logger.Error("HlsPlayer.Log", ex); }
+            Logger.Hls(msg);
         }
 
         public void Dispose()

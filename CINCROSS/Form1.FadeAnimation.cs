@@ -61,10 +61,6 @@ partial class Form1
 		pnlEqualizer?.Invalidate();
 	}
 
-	private static readonly System.Drawing.Imaging.ImageAttributes _alphaAttrs = new System.Drawing.Imaging.ImageAttributes();
-
-	private static readonly System.Drawing.Imaging.ColorMatrix _alphaMatrix = new System.Drawing.Imaging.ColorMatrix();
-
 	private void pnlEqualizer_Paint(object? sender, PaintEventArgs e)
 	{
 		e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -851,16 +847,19 @@ else
 		_fadeInFrames = new List<Bitmap>(steps);
 
 		float div = 1f / steps;
-		try
+		for (int i = steps; i >= 0; i--)
 		{
-			for (int i = steps; i >= 0; i--)
-				_fadeOutFrames.Add(CreateAlphaCopy(oldImg, i * div));
-			for (int i = 1; i <= steps; i++)
-				_fadeInFrames.Add(CreateAlphaCopy(newImage, i * div));
+			Bitmap? frame = CreateAlphaCopy(oldImg, i * div);
+			if (frame != null) _fadeOutFrames.Add(frame);
 		}
-		catch (Exception ex)
+		for (int i = 1; i <= steps; i++)
 		{
-			Logger.Error("Form1.StartFade", ex);
+			Bitmap? frame = CreateAlphaCopy(newImage, i * div);
+			if (frame != null) _fadeInFrames.Add(frame);
+		}
+
+		if (_fadeOutFrames.Count == 0 || _fadeInFrames.Count == 0)
+		{
 			ClearFrameList(_fadeOutFrames);
 			ClearFrameList(_fadeInFrames);
 			_nextCassetteImage = null;
@@ -892,47 +891,86 @@ else
 		}
 	}
 
-	private static Bitmap CreateAlphaCopy(Image img, float alpha)
+	private static Bitmap? CreateAlphaCopy(Image img, float alpha)
 	{
-		var bmp = new Bitmap(PictureBoxWidth, PictureBoxHeight);
-		using (var g = Graphics.FromImage(bmp))
+		int srcW;
+		int srcH;
+		try
 		{
-			_alphaMatrix.Matrix33 = alpha;
-			_alphaAttrs.SetColorMatrix(_alphaMatrix);
-			g.DrawImage(img, new Rectangle(0, 0, PictureBoxWidth, PictureBoxHeight),
-				0, 0, img.Width, img.Height, GraphicsUnit.Pixel, _alphaAttrs);
+			srcW = img.Width;
+			srcH = img.Height;
 		}
-		return bmp;
+		catch (Exception ex) when (ex is ArgumentException || ex is OutOfMemoryException)
+		{
+			return null;
+		}
+		if (srcW <= 0 || srcH <= 0) return null;
+
+		var bmp = new Bitmap(PictureBoxWidth, PictureBoxHeight);
+		try
+		{
+			using (var g = Graphics.FromImage(bmp))
+			{
+				var matrix = new ColorMatrix { Matrix33 = Math.Clamp(alpha, 0f, 1f) };
+				using var attrs = new ImageAttributes();
+				attrs.SetColorMatrix(matrix);
+				try
+				{
+					g.DrawImage(img, new Rectangle(0, 0, PictureBoxWidth, PictureBoxHeight),
+						0, 0, srcW, srcH, GraphicsUnit.Pixel, attrs);
+				}
+				catch (ArgumentException)
+				{
+					g.Clear(Color.Transparent);
+					g.DrawImage(img, new Rectangle(0, 0, PictureBoxWidth, PictureBoxHeight),
+						0, 0, srcW, srcH, GraphicsUnit.Pixel);
+				}
+			}
+			return bmp;
+		}
+		catch
+		{
+			bmp.Dispose();
+			return null;
+		}
 	}
 
 	private void DrawGlow(object? sender, PaintEventArgs e)
 	{
-		if (!(sender is Label lbl))
+		if (!(sender is Label lbl) || lbl.IsDisposed || !lbl.IsHandleCreated)
 		{
 			return;
 		}
-		e.Graphics.TextRenderingHint = TextRenderingHint.AntiAlias;
 		string text = lbl.Text;
-
-		// Validación segura del font con fallback a SystemFonts
-		Font font = lbl.Font ?? SystemFonts.DefaultFont;
-		if (font == null || font.Size <= 0)
+		Font font = lbl.Font;
+		if (font.Size <= 0)
 		{
 			font = SystemFonts.DefaultFont;
 		}
-
+		Color foreColor = lbl.ForeColor;
 		Color glowColor = (_appColor != Color.Transparent) ? _appColor : Color.Cyan;
-		for (int i = 1; i <= 2; i++)
+
+		try
 		{
-			using Brush glowBrush = new SolidBrush(Color.FromArgb(50 / i, glowColor));
-			int n = i;
-			e.Graphics.DrawString(text, font, glowBrush, new PointF(-n, -n));
-			e.Graphics.DrawString(text, font, glowBrush, new PointF(-n, n));
-			e.Graphics.DrawString(text, font, glowBrush, new PointF(n, -n));
-			e.Graphics.DrawString(text, font, glowBrush, new PointF(n, n));
+			e.Graphics.TextRenderingHint = TextRenderingHint.AntiAlias;
+			for (int i = 1; i <= 2; i++)
+			{
+				using Brush glowBrush = new SolidBrush(Color.FromArgb(50 / i, glowColor));
+				int n = i;
+				e.Graphics.DrawString(text, font, glowBrush, new PointF(-n, -n));
+				e.Graphics.DrawString(text, font, glowBrush, new PointF(-n, n));
+				e.Graphics.DrawString(text, font, glowBrush, new PointF(n, -n));
+				e.Graphics.DrawString(text, font, glowBrush, new PointF(n, n));
+			}
+			using Brush textBrush = new SolidBrush(foreColor);
+			e.Graphics.DrawString(text, font, textBrush, new PointF(0f, 0f));
 		}
-		using Brush textBrush = new SolidBrush(lbl.ForeColor);
-		e.Graphics.DrawString(text, font, textBrush, new PointF(0f, 0f));
+		catch (ArgumentException)
+		{
+		}
+		catch (ObjectDisposedException)
+		{
+		}
 	}
 
 	private async Task CycleAni()
@@ -953,9 +991,23 @@ else
 
 	private void LoadSpriteSheet(string path, int frameWidth, int frameHeight, int frameCount)
 	{
+		Bitmap fullSheet;
 		try
 		{
-			using Bitmap fullSheet = new Bitmap(path);
+			byte[] bytes = File.ReadAllBytes(path);
+			using var ms = new MemoryStream(bytes);
+			using var source = Image.FromStream(ms);
+			fullSheet = new Bitmap(source);
+		}
+		catch (Exception ex) when (ex is OutOfMemoryException || ex is ArgumentException || ex is IOException)
+		{
+			Logger.Warn($"Form1.LoadSpriteSheet: {ex.GetType().Name}: {ex.Message}");
+			return;
+		}
+
+		using (fullSheet)
+		{
+			foreach (var old in _spriteFrames) old.Dispose();
 			_spriteFrames.Clear();
 			int cols = Math.Max(1, fullSheet.Width / frameWidth);
 			for (int i = 0; i < frameCount; i++)
@@ -965,16 +1017,21 @@ else
 				Rectangle section = new Rectangle(col * frameWidth, row * frameHeight, frameWidth, frameHeight);
 				if (section.Bottom > fullSheet.Height || section.Right > fullSheet.Width)
 				{
+					foreach (var frame in _spriteFrames) frame.Dispose();
 					_spriteFrames.Clear();
 					return;
 				}
-				Bitmap frame = fullSheet.Clone(section, fullSheet.PixelFormat);
-				_spriteFrames.Add(frame);
+				try
+				{
+					_spriteFrames.Add(fullSheet.Clone(section, PixelFormat.Format32bppArgb));
+				}
+				catch (OutOfMemoryException)
+				{
+					foreach (var frame in _spriteFrames) frame.Dispose();
+					_spriteFrames.Clear();
+					return;
+				}
 			}
-		}
-		catch (Exception ex)
-		{
-			Logger.Error("Form1.LoadSpriteSheet", ex);
 		}
 	}
 }

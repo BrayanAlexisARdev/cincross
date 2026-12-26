@@ -142,13 +142,7 @@ namespace CINCROSS
 
         private static void Log(string msg)
         {
-            try
-            {
-                File.AppendAllText(
-                    Path.Combine(Path.GetTempPath(), "hlsplayer_log.txt"),
-                    $"{DateTime.Now:HH:mm:ss.fff} [HlsDownloader] {msg}{Environment.NewLine}");
-            }
-            catch (Exception ex) { Logger.Error("HlsDownloader.Log", ex); }
+            Logger.HlsDownloader(msg);
         }
 
         public void Dispose()

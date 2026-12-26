@@ -1561,6 +1561,18 @@ private Button btnVolLow = null!;
 				_spriteTimer?.Dispose();
 				_metaTimer?.Dispose();
 				_m3u8WatchTimer?.Dispose();
+				lblHours.Paint -= DrawGlow;
+				lblMinutes.Paint -= DrawGlow;
+				lblSeconds.Paint -= DrawGlow;
+				Font? hoursFont = lblHours.Font;
+				Font? minutesFont = lblMinutes.Font;
+				Font? secondsFont = lblSeconds.Font;
+				lblHours.Font = SystemFonts.DefaultFont;
+				lblMinutes.Font = SystemFonts.DefaultFont;
+				lblSeconds.Font = SystemFonts.DefaultFont;
+				if (!ReferenceEquals(hoursFont, SystemFonts.DefaultFont)) hoursFont?.Dispose();
+				if (!ReferenceEquals(minutesFont, SystemFonts.DefaultFont)) minutesFont?.Dispose();
+				if (!ReferenceEquals(secondsFont, SystemFonts.DefaultFont)) secondsFont?.Dispose();
 				_pfc?.Dispose();
 			}
 			catch (Exception ex) { Logger.Error("Form1.Dispose.Timers", ex); }
